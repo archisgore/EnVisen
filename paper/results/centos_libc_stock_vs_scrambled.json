@@ -1,0 +1,44 @@
+{
+  "a": "EnVisen/samples/centos7.4/libc-2.17.so",
+  "b": "EnVisen/samples/centos7.4/libc-2.17-scrambled.so",
+  "depth": 3,
+  "gadgetsA": 35688,
+  "gadgetsB": 35870,
+  "instancesInA": 35688,
+  "instancesInB": 35870,
+  "percentDead": 9.0563,
+  "percentMoved": 89.5231,
+  "percentSurvived": 1.4206,
+  "newInstances": 3266,
+  "distinctOffsetsK": 14510,
+  "movementQuality": 44.5365,
+  "EQI": 48.9267,
+  "shannonHBits": 12.9297,
+  "maxHBits": 14.9635,
+  "percentDeadGraded": 1.8652,
+  "EQIgraded": 41.7357,
+  "meanResidualSimilarityDead": 0.8177,
+  "deadWithResidualGe": {
+    "0.5": 2342,
+    "0.67": 1484,
+    "0.8": 1484,
+    "0.99": 1484
+  },
+  "nearestDeadExamples": [
+    {
+      "dead": "jmp 0x1f663 ; ret",
+      "nearestInB": "jmp 0x1f577 ; ret",
+      "similarity": 1
+    },
+    {
+      "dead": "jmp 0x26353",
+      "nearestInB": "jmp 0x3831",
+      "similarity": 1
+    },
+    {
+      "dead": "loopne 0x2e568 ; ret",
+      "nearestInB": "loopne 0x2c788 ; ret",
+      "similarity": 1
+    }
+  ]
+}

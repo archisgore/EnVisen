@@ -1,0 +1,44 @@
+{
+  "a": "EnVisen/samples/linux-kernels/vmlinuz-3.10.0-693.17.1.el7.x86_64",
+  "b": "EnVisen/samples/linux-kernels/vmlinuz-3.10.0-693.11.6.el7.x86_64-scramble1",
+  "depth": 3,
+  "gadgetsA": 253817,
+  "gadgetsB": 254396,
+  "instancesInA": 253817,
+  "instancesInB": 254396,
+  "percentDead": 12.3093,
+  "percentMoved": 29.1915,
+  "percentSurvived": 58.4992,
+  "newInstances": 34434,
+  "distinctOffsetsK": 3722,
+  "movementQuality": 4.9177,
+  "EQI": 13.7448,
+  "shannonHBits": 6.4575,
+  "maxHBits": 16.177,
+  "percentDeadGraded": 0.8849,
+  "EQIgraded": 2.3204,
+  "meanResidualSimilarityDead": 0.924,
+  "deadWithResidualGe": {
+    "0.5": 15198,
+    "0.67": 12968,
+    "0.8": 12968,
+    "0.99": 12968
+  },
+  "nearestDeadExamples": [
+    {
+      "dead": "jne 0x8100300a ; ret",
+      "nearestInB": "jne 0x81003003 ; ret",
+      "similarity": 1
+    },
+    {
+      "dead": "jmp 0x810047c5",
+      "nearestInB": "jmp 0x81008fc5",
+      "similarity": 1
+    },
+    {
+      "dead": "jne 0x8100500a ; ret",
+      "nearestInB": "jne 0x81003003 ; ret",
+      "similarity": 1
+    }
+  ]
+}

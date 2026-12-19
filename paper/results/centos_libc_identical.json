@@ -1,0 +1,28 @@
+{
+  "a": "EnVisen/samples/centos7.4/libc-2.17.so",
+  "b": "EnVisen/samples/centos7.4/libc-2.17.so",
+  "depth": 3,
+  "gadgetsA": 35688,
+  "gadgetsB": 35688,
+  "instancesInA": 35688,
+  "instancesInB": 35688,
+  "percentDead": 0,
+  "percentMoved": 0,
+  "percentSurvived": 100,
+  "newInstances": 0,
+  "distinctOffsetsK": 0,
+  "movementQuality": 0,
+  "EQI": 0,
+  "shannonHBits": 0,
+  "maxHBits": 0,
+  "percentDeadGraded": 0,
+  "EQIgraded": 0,
+  "meanResidualSimilarityDead": null,
+  "deadWithResidualGe": {
+    "0.5": 0,
+    "0.67": 0,
+    "0.8": 0,
+    "0.99": 0
+  },
+  "nearestDeadExamples": []
+}

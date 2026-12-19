@@ -1,0 +1,44 @@
+{
+  "a": "EnVisen/samples/ubuntu16.04.3/libc-2.23.so",
+  "b": "EnVisen/samples/ubuntu16.04.3/libc-2.23-scrambled.so",
+  "depth": 3,
+  "gadgetsA": 35947,
+  "gadgetsB": 34938,
+  "instancesInA": 35947,
+  "instancesInB": 34938,
+  "percentDead": 9.0912,
+  "percentMoved": 89.5624,
+  "percentSurvived": 1.3464,
+  "newInstances": 3046,
+  "distinctOffsetsK": 16084,
+  "movementQuality": 49.0244,
+  "EQI": 52.9986,
+  "shannonHBits": 13.1262,
+  "maxHBits": 14.9745,
+  "percentDeadGraded": 1.8652,
+  "EQIgraded": 45.7727,
+  "meanResidualSimilarityDead": 0.8208,
+  "deadWithResidualGe": {
+    "0.5": 2473,
+    "0.67": 1576,
+    "0.8": 1576,
+    "0.99": 1576
+  },
+  "nearestDeadExamples": [
+    {
+      "dead": "jmp 0x1f942 ; ret",
+      "nearestInB": "jmp 0x1f952 ; ret",
+      "similarity": 1
+    },
+    {
+      "dead": "jmp 0x1facd",
+      "nearestInB": "jmp 0x3879",
+      "similarity": 1
+    },
+    {
+      "dead": "add al, 0x10 ; ret",
+      "nearestInB": "add al, 0xb8 ; ret",
+      "similarity": 1
+    }
+  ]
+}

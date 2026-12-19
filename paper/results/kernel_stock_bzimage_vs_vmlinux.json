@@ -1,0 +1,28 @@
+{
+  "a": "EnVisen/samples/linux-kernels/vmlinuz-3.10.0-693.17.1.el7.x86_64",
+  "b": "EnVisen/samples/linux-kernels/vmlinux-3.10.0-693.17.1.el7.x86_64",
+  "depth": 3,
+  "gadgetsA": 253817,
+  "gadgetsB": 253817,
+  "instancesInA": 253817,
+  "instancesInB": 253817,
+  "percentDead": 0,
+  "percentMoved": 0,
+  "percentSurvived": 100,
+  "newInstances": 0,
+  "distinctOffsetsK": 0,
+  "movementQuality": 0,
+  "EQI": 0,
+  "shannonHBits": 0,
+  "maxHBits": 0,
+  "percentDeadGraded": 0,
+  "EQIgraded": 0,
+  "meanResidualSimilarityDead": null,
+  "deadWithResidualGe": {
+    "0.5": 0,
+    "0.67": 0,
+    "0.8": 0,
+    "0.99": 0
+  },
+  "nearestDeadExamples": []
+}
