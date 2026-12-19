@@ -1,76 +1,41 @@
 // Entropy Quality Index is a function of a few things. Described
 // in detail under docs.
 
-function displayEntropyAnalysis(offsetCounts, reporter) {
+function displayEntropyAnalysis(prevGadgetAddrs, newGadgetAddrs, reporter) {
   reporter.updateStatus("Computing Entropy Index now...");
 
+  // Canonical metrics: universe = gadget instances in A (see
+  // internaljs/entropy_metrics.js and docs/entropy-index.md).
+  const metrics = EnVisenEntropy.analyzeGadgetMaps(prevGadgetAddrs, newGadgetAddrs);
+  const offsetCounts = metrics.offsetCounts;
+  const percentDead = metrics.percentDead;
+  const percentSurvived = metrics.percentSurvived;
+  const percentMoved = metrics.percentMoved;
+  const percentMovedEffectively = metrics.percentMovedEffectively;
+  const eqi = metrics.eqi;
 
-  if (!("new" in offsetCounts)) {
-    offsetCounts["new"] = 0;
-  }
-  if (!("dead" in offsetCounts)) {
-    offsetCounts["dead"] = 0;
-  }
-  if (!("0" in offsetCounts)) {
-    offsetCounts["0"] = 0;
-  }
-
-  const keys = Object.keys(offsetCounts);
-
-  let totalGadgets = 0;
-  for (let ki in keys) {
-    totalGadgets += offsetCounts[keys[ki]];
-  }
-
-  const totalGadgetsPrev = totalGadgets - offsetCounts["new"];
-  const percentNew = (offsetCounts["new"] * 100.0) /totalGadgetsPrev;
-  const percentDead = (offsetCounts["dead"] * 100.0)/totalGadgetsPrev;
-  const percentSurvived = (offsetCounts[0] * 100.0)/totalGadgetsPrev;
-  const totalMoved = totalGadgetsPrev - (offsetCounts[0] + offsetCounts["dead"]);
-  const percentMoved = totalMoved * 100.0 / totalGadgets;
-  reporter.updateStatus("==> Number of new gadgets: " + offsetCounts["new"]);
+  reporter.updateStatus("==> Gadget instances in A: " + metrics.instancesInA);
+  reporter.updateStatus("==> Number of new gadgets in B: " + metrics.newInstances);
   reporter.updateStatus("==> Percentage of dead gadgets: " + percentDead);
   reporter.updateStatus("==> Percentage of surviving gadgets: " + percentSurvived);
   reporter.updateStatus("==> Percentage of moved gadgets: " + percentMoved);
-
-  const movedKeys = [];
-  let highestCount = 0;
-
-  for(let ki in keys) {
-    const key = keys[ki];
-    if(key != "0" && key != "dead" && key != "new") {
-      movedKeys.push(parseInt(key, 10));
-      const count = offsetCounts[key];
-      if (count > highestCount) {
-        highestCount = count;
-      }
-    }
-  }
-
-  //subtract 2 for "dead" (dead gadgets) and "0" (surviving gadgets).
-  reporter.updateStatus("==> Number of offsets gadgets moved to: " + movedKeys.length);
-
-  const startSDTime = performance.now();
-  const sd = standardDeviation(offsetCounts, movedKeys);
-  const endSDTime = performance.now();
-  reporter.updateStatus("Time to compute Standard Deviation: " + (endSDTime - startSDTime));
-
-  const scaledSd = sd/highestCount;
-  reporter.updateStatus("==> Scaled Standard Deviation of move bucket counts: " + scaledSd);
-
-  const percentMovedEffectively =  ((movedKeys.length * 100.0) / totalMoved) * (1.0 - scaledSd);
-  const eqi = percentDead + percentMovedEffectively;
-
-  //subtract 2 for "dead" (dead gadgets) and "0" (surviving gadgets).
+  reporter.updateStatus("==> Number of offsets gadgets moved to: " + metrics.distinctOffsetsK);
+  reporter.updateStatus("==> Scaled Standard Deviation of move bucket counts: " + metrics.scaledSd);
+  reporter.updateStatus("==> Movement Quality (MQ): " + metrics.movementQuality);
   reporter.updateStatus("Entropy Quality Index: " + eqi);
+  reporter.updateStatus("Shannon H of move offsets (bits): " + metrics.shannonHBits +
+                        " of max " + metrics.maxHBits);
   reporter.updateStatus("Displaying analysis popover");
 
+  const movedKeys = Object.keys(offsetCounts).map(function(k) { return parseInt(k, 10); });
   movedKeys.sort(function(a, b) {return a-b;});
-  const minOffset = movedKeys[0];
-  const maxOffset = movedKeys[movedKeys.length-1];
+  const minOffset = movedKeys.length ? movedKeys[0] : 0;
+  const maxOffset = movedKeys.length ? movedKeys[movedKeys.length-1] : 0;
 
   const startHistTime = performance.now();
-  const [histLabels, histData] = computeHistogram(offsetCounts, movedKeys, minOffset, maxOffset, 20);
+  const [histLabels, histData] = movedKeys.length
+    ? computeHistogram(offsetCounts, movedKeys, minOffset, maxOffset, 20)
+    : [[], []];
   const endHistTime = performance.now();
   reporter.updateStatus("Time to compute Histogram: " + (endHistTime - startHistTime));
 
@@ -80,7 +45,9 @@ function displayEntropyAnalysis(offsetCounts, reporter) {
   }).afterShow(function() {
 
     const analysisHtml = $("#entropyAnalysisContainer");
-    analysisHtml.append('<center><span>Overall Entropy Quality Index: <b>' + eqi + '</b></span></center><br/>');
+    analysisHtml.append('<center><span>Overall Entropy Quality Index: <b>' + eqi.toFixed(2) + '</b>' +
+      ' &nbsp; Shannon H: <b>' + metrics.shannonHBits.toFixed(3) + ' bits</b>' +
+      ' (max ' + metrics.maxHBits.toFixed(3) + ')</span></center><br/>');
     const gadgetDistCanvas = $('<canvas class="chartCanvas" width="300" height="300"/>');
     analysisHtml.append(gadgetDistCanvas);
     const gadgetHistCanvas = $('<canvas class="chartCanvas" width="300" height="300"/>');
@@ -91,21 +58,19 @@ function displayEntropyAnalysis(offsetCounts, reporter) {
     analysisHtml.append(resetZoom);
 
     save.click(function() {
-        saveAs(new Blob([JSON.stringify(offsetCounts, null, 2)], {type: "application/json"})
+        saveAs(new Blob([JSON.stringify(metrics, null, 2)], {type: "application/json"})
       		, "offsetCounts.json");
     })
 
     const survivedColor = "#de2629",
           movedIneffectivelyColor = "#d8a24b",
           movedEffectivelyColor = "#e5d65c",
-          deadColor = "#39c44d",
-          newColor = "#3967c4";
+          deadColor = "#39c44d";
 
     const survivedLabel = "Survived",
           movedIneffectivelyLabel = "Moved Ineffectively",
           movedEffectivelyLabel = "Moved Effectively",
-          deadLabel = "Dead",
-          newLabel = "New";
+          deadLabel = "Dead";
 
     var gadgetDistCanvasCtx = gadgetDistCanvas.get(0).getContext('2d');
     // Draw basic survival pie chart
@@ -121,10 +86,10 @@ function displayEntropyAnalysis(offsetCounts, reporter) {
         maintainAspectRatio: false,
       },
       data: {
-        labels: [deadLabel, movedEffectivelyLabel, movedIneffectivelyLabel, survivedLabel, newLabel],
+        labels: [deadLabel, movedEffectivelyLabel, movedIneffectivelyLabel, survivedLabel],
         datasets: [{
-          data: [percentDead, percentMovedEffectively, percentMoved - percentMovedEffectively, percentSurvived, percentNew],
-          backgroundColor: [deadColor, movedEffectivelyColor, movedIneffectivelyColor, survivedColor, newColor]
+          data: [percentDead, percentMovedEffectively, percentMoved - percentMovedEffectively, percentSurvived],
+          backgroundColor: [deadColor, movedEffectivelyColor, movedIneffectivelyColor, survivedColor]
         }],
       }
     });
@@ -194,6 +159,7 @@ function displayEntropyAnalysis(offsetCounts, reporter) {
 function standardDeviation(data, keys) {
   var mean = 0, variance = 0, deviation = 0;
   const t = keys.length;
+  if (t === 0) return 0;
   for(var m, s = 0, l = t; l--; s += data[keys[l]]);
   for(m = mean = s / t, l = t, s = 0; l--; s += Math.pow(data[keys[l]] - m, 2));
   const stdDeviation = Math.sqrt(s / t);
@@ -259,36 +225,10 @@ function filterKeysInRange(keys, min, max) {
 
 // Run from browser console to exercise code paths in this.
 function testAnalysis() {
-  const offsetCountsHighRange = {
-    "new": 20,
-    "dead": 20,
-    "0": 10,
-    "1": 5,
-    "2": 3,
-    "6": 10,
-    "8": 9,
-    "15": 15,
-    "22": 3,
-    "24": 2,
-    "25": 1,
-    "31": 0,
-    "32": 9,
-    "33": 75,
-    "45": 10,
-    "-2": 4,
-    "-4": 17,
-    "-20": 6
-  };
-
-  const offsetCountsLowRange = {
-    "-10": 5,
-    "2": 20,
-    "30": 3
-  };
-
-  const reporter = {
-    updateStatus: function() {}
-  };
-
-  displayEntropyAnalysis(offsetCountsHighRange, reporter);
+  const prev = { "pop rax ; ret": [0x1000], "pop rbx ; ret": [0x2000],
+                 "xor eax, eax ; ret": [0x3000] };
+  const next = { "pop rax ; ret": [0x1000], "pop rbx ; ret": [0x2100],
+                 "inc ecx ; ret": [0x4000] };
+  const reporter = { updateStatus: function() {} };
+  displayEntropyAnalysis(prev, next, reporter);
 }

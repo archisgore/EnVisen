@@ -17,7 +17,7 @@ Or clone this repo, and open index.html in your web-browser locally.
 in which case host this directory behind a static webserver. Hacker-y folks might
 be used to:
 ```
-python -m SimpleHTTPServer
+python3 -m http.server
 ```
 
 # Code Walkthrough, API, and Programmatic use

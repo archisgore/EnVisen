@@ -139,6 +139,10 @@ function renderGadgetsTableInWorker(binInfo, jsonFileName, ropElem, reporter) {
 
   const gadgets = combineAndOffset(binInfo.instructions, binInfo.symbols, binInfo.options.offset);
   let offsetCounts = {};
+  // Capture A (previous binary) now: PrevGadgetAddrs is overwritten with
+  // B's map when rendering finishes, and canonical EQI is A-centric.
+  const prevGadgetAddrsSnapshot = PrevGadgetAddrs;
+  let newGadgetAddrsSnapshot = {};
 
   const expando = $('<a href="#">Show/Hide ROP Table</a>');
   ropElem.append(expando);
@@ -176,7 +180,7 @@ function renderGadgetsTableInWorker(binInfo, jsonFileName, ropElem, reporter) {
   if (Object.keys(PrevGadgetAddrs).length > 0) {
     gadgetsWrapper.append(analyzeEntropyBtn);
     analyzeEntropyBtn.click(function() {
-      displayEntropyAnalysis(offsetCounts, reporter);
+      displayEntropyAnalysis(prevGadgetAddrsSnapshot, newGadgetAddrsSnapshot, reporter);
     });
   }
 
@@ -351,6 +355,7 @@ function renderGadgetsTableInWorker(binInfo, jsonFileName, ropElem, reporter) {
         worker.terminate();
         reporter.completedRop();
         const newGadgetAddrs = e.data.newGadgetsAddrs;
+        newGadgetAddrsSnapshot = newGadgetAddrs;
         offsetCounts = e.data.offsetCounts;
 
         const startComputeDeadGadgetsTime = performance.now();

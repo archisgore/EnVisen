@@ -1,0 +1,10 @@
+{
+  "name": "envisen",
+  "version": "1.0.0",
+  "description": "Binary ROP/JOP gadget entropy visualizer (browser SPA + headless Node CLI)",
+  "license": "Apache-2.0",
+  "private": true,
+  "scripts": {
+    "test": "node tests/entropy_metrics.test.js"
+  }
+}
