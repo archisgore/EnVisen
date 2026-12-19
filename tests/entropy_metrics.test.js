@@ -56,3 +56,29 @@ m = E.analyzeGadgetMaps({}, {a:[0]});
 assert.ok(Number.isFinite(m.eqi), "empty A finite EQI");
 
 console.log("entropy_metrics: all tests passed");
+
+// ---- Graded edit-distance ----
+// Dead gadget with shape-identical twin in B (only displacement differs):
+// binary EQI pays full credit, graded pays none for that gadget.
+m = E.analyzeGadgetMaps(
+  {"mov rax, qword ptr [rip + 0x10] ; ret":[0], "pop rbx ; ret":[16]},
+  {"mov rax, qword ptr [rip + 0x99] ; ret":[0], "pop rbx ; ret":[16]},
+  {graded: true});
+approx(m.percentDead, 50, 1e-9, "graded-case %dead");
+approx(m.graded.percentDeadGraded, 0, 1e-9, "shape twin graded credit");
+approx(m.graded.eqiGraded, 0, 1e-9, "shape twin EQI_graded");
+assert.ok(m.graded.eqiGraded <= m.eqi, "EQI_graded <= EQI");
+
+// Dead gadget with no near miss keeps (nearly) full credit.
+m = E.analyzeGadgetMaps(
+  {"pop rax ; pop rbx ; pop rcx ; ret":[0]},
+  {"xor edx, edx ; inc edx ; ret":[0]},
+  {graded: true});
+assert.ok(m.graded.percentDeadGraded > 0, "dissimilar dead keeps credit");
+assert.ok(m.graded.eqiGraded <= m.eqi, "EQI_graded <= EQI (dissimilar)");
+
+// Identical binaries: graded equals binary (both 0).
+m = E.analyzeGadgetMaps({a:[0]}, {a:[0]}, {graded: true});
+approx(m.graded.eqiGraded, 0, 1e-9, "identical graded");
+
+console.log("graded edit-distance: all tests passed");
