@@ -6,9 +6,9 @@ reference implementation it describes.
 
 ## Status
 
-Preprint draft, December 2026. Not yet uploaded to Zenodo — the
-author publishes it himself after review. This directory will be
-updated with the DOI once published.
+Published on Zenodo, December 19, 2026:
+DOI [10.5281/zenodo.25428398](https://doi.org/10.5281/zenodo.25428398)
+(CC BY 4.0).
 
 ## Files
 
