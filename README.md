@@ -20,6 +20,16 @@ be used to:
 python3 -m http.server
 ```
 
+## Headless CLI (Node.js)
+
+Compare two ELF binaries (or browser gadget-table JSON exports) and print
+EQI, Shannon H, and graded edit-distance EQI as JSON — same code and
+numbers as the browser UI:
+
+```
+node cli/envisen.js [--depth N] [--no-graded] <binaryA> <binaryB>
+```
+
 # Code Walkthrough, API, and Programmatic use
 
 See [detailed code walkthrough](/docs/code-walkthrough.md) page.

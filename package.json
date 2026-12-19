@@ -5,6 +5,10 @@
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
-    "test": "node tests/entropy_metrics.test.js"
+    "test": "node tests/entropy_metrics.test.js",
+    "cli": "node cli/envisen.js"
+  },
+  "bin": {
+    "envisen": "cli/envisen.js"
   }
 }
