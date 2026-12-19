@@ -6,7 +6,7 @@ function displayEntropyAnalysis(prevGadgetAddrs, newGadgetAddrs, reporter) {
 
   // Canonical metrics: universe = gadget instances in A (see
   // internaljs/entropy_metrics.js and docs/entropy-index.md).
-  const metrics = EnVisenEntropy.analyzeGadgetMaps(prevGadgetAddrs, newGadgetAddrs);
+  const metrics = EnVisenEntropy.analyzeGadgetMaps(prevGadgetAddrs, newGadgetAddrs, {graded: true});
   const offsetCounts = metrics.offsetCounts;
   const percentDead = metrics.percentDead;
   const percentSurvived = metrics.percentSurvived;
@@ -23,6 +23,7 @@ function displayEntropyAnalysis(prevGadgetAddrs, newGadgetAddrs, reporter) {
   reporter.updateStatus("==> Scaled Standard Deviation of move bucket counts: " + metrics.scaledSd);
   reporter.updateStatus("==> Movement Quality (MQ): " + metrics.movementQuality);
   reporter.updateStatus("Entropy Quality Index: " + eqi);
+  reporter.updateStatus("Graded EQI (edit-distance): " + metrics.graded.eqiGraded);
   reporter.updateStatus("Shannon H of move offsets (bits): " + metrics.shannonHBits +
                         " of max " + metrics.maxHBits);
   reporter.updateStatus("Displaying analysis popover");
@@ -46,6 +47,7 @@ function displayEntropyAnalysis(prevGadgetAddrs, newGadgetAddrs, reporter) {
 
     const analysisHtml = $("#entropyAnalysisContainer");
     analysisHtml.append('<center><span>Overall Entropy Quality Index: <b>' + eqi.toFixed(2) + '</b>' +
+      ' &nbsp; Graded EQI: <b>' + metrics.graded.eqiGraded.toFixed(2) + '</b>' +
       ' &nbsp; Shannon H: <b>' + metrics.shannonHBits.toFixed(3) + ' bits</b>' +
       ' (max ' + metrics.maxHBits.toFixed(3) + ')</span></center><br/>');
     const gadgetDistCanvas = $('<canvas class="chartCanvas" width="300" height="300"/>');

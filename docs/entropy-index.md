@@ -143,3 +143,17 @@ This is how I derived the formula:
   ```
     MQ  = (numberOfOffsets / numberOfMovedGadgets) * 100 * (1 - (standardDeviation(offsets)/highest_offset_count));
   ```
+
+## Graded edit-distance
+
+Binary EQI pays full elimination credit for a dead gadget even when a
+near-identical gadget exists in B — one register changed, or only a
+RIP-relative displacement differs. Graded EQI pays partial credit:
+a dead gadget text `g` earns `1 - r(g)`, where `r(g)` is its maximum
+similarity to any gadget text in B, with
+`sim = 1 - Levenshtein(tokens(g), tokens(h)) / max(|g|, |h|)` over
+instruction tokens (mnemonic + operand shape; registers kept,
+immediates/displacements abstracted). `EQI_graded <= EQI`, with equality
+iff no dead gadget has a near miss. The elimination hierarchy is:
+dead (substitution search required) > moved with diverse offsets >
+moved with a single shared offset (ASLR) > survived.

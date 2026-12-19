@@ -152,8 +152,146 @@ const EnVisenEntropy = (function () {
     };
   }
 
-  function analyzeGadgetMaps(prevGadgetAddrs, newGadgetAddrs) {
-    return metricsFromFates(computeFates(prevGadgetAddrs, newGadgetAddrs));
+
+  // ---- Graded edit-distance -------------------------------------------
+  // Binary EQI pays full elimination credit for a dead gadget even if a
+  // near-identical gadget survives in B (one register changed, only a
+  // displacement differs). Graded credit for a dead gadget text g is
+  // 1 - r(g), where r(g) = max similarity to any gadget text in B and
+  // sim = 1 - Levenshtein(tokens(g), tokens(h)) / max(|g|, |h|) over
+  // instruction tokens. Tokens are mnemonic + operand shape: registers
+  // kept, immediates/displacements abstracted to IMM. EQI_graded <= EQI,
+  // with equality iff no dead gadget has a near miss in B.
+
+  function gadgetTokens(text, mode) {
+    return text.split("; ").map(function (insn) {
+      const sp = insn.indexOf(" ");
+      const mnem = sp === -1 ? insn : insn.slice(0, sp);
+      const ops = sp === -1 ? "" : insn.slice(sp + 1);
+      if (mode === "mnemonic") return mnem;
+      if (mode === "exact") return insn;
+      // shape (default)
+      return (mnem + " " + ops.replace(/0x[0-9a-fA-F]+|-?\d+/g, "IMM")).trim();
+    });
+  }
+
+  function levenshtein(a, b) {
+    if (a.length < b.length) { const t = a; a = b; b = t; }
+    let prev = [];
+    for (let j = 0; j <= b.length; j++) prev.push(j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) {
+        cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1,
+                          prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  function tokenSimilarity(tokensG, tokensH) {
+    const maxLen = Math.max(tokensG.length, tokensH.length);
+    if (maxLen === 0) return 1;
+    return 1.0 - levenshtein(tokensG, tokensH) / maxLen;
+  }
+
+  // Residual similarity per dead unique text: nearest neighbour in B.
+  // B texts are bucketed by token length; a bucket whose length alone
+  // caps similarity at or below the current best is skipped.
+  function gradedResiduals(deadTexts, bTexts, mode) {
+    mode = mode || "shape";
+    const bTokens = bTexts.map(function (h) { return gadgetTokens(h, mode); });
+    const shapeSet = new Set(bTokens.map(function (t) { return t.join("\n"); }));
+    const byLength = {};
+    bTexts.forEach(function (h, i) {
+      const len = bTokens[i].length;
+      if (!byLength[len]) byLength[len] = [];
+      byLength[len].push(i);
+    });
+    const lengths = Object.keys(byLength).map(Number);
+
+    const res = {};
+    for (const g of deadTexts) {
+      const tg = gadgetTokens(g, mode);
+      if (shapeSet.has(tg.join("\n"))) {
+        // Shape-identical gadget exists in B (e.g. only a displacement
+        // differed): residual similarity 1, zero elimination credit.
+        let arg = null;
+        for (let i = 0; i < bTexts.length; i++) {
+          if (bTokens[i].join("\n") === tg.join("\n")) { arg = bTexts[i]; break; }
+        }
+        res[g] = { residual: 1.0, nearest: arg };
+        continue;
+      }
+      let best = 0;
+      let arg = null;
+      // Visit lengths with highest similarity ceiling first.
+      const ordered = lengths.slice().sort(function (x, y) {
+        const ceil = function (len) {
+          return 1 - Math.abs(len - tg.length) / Math.max(len, tg.length);
+        };
+        return ceil(y) - ceil(x);
+      });
+      for (const len of ordered) {
+        const ceiling = 1 - Math.abs(len - tg.length) / Math.max(len, tg.length);
+        if (ceiling <= best) break;
+        for (const i of byLength[len]) {
+          const sim = tokenSimilarity(tg, bTokens[i]);
+          if (sim > best) { best = sim; arg = bTexts[i]; }
+        }
+      }
+      res[g] = { residual: best, nearest: arg };
+    }
+    return res;
+  }
+
+  function computeGraded(prevGadgetAddrs, newGadgetAddrs, fates, metrics, mode) {
+    mode = mode || "shape";
+    const residuals = gradedResiduals(
+      fates.deadTexts, Object.keys(newGadgetAddrs), mode);
+    let creditInstances = 0;
+    const residualValues = [];
+    for (const g of fates.deadTexts) {
+      const r = residuals[g].residual;
+      residualValues.push(r);
+      creditInstances += prevGadgetAddrs[g].length * (1.0 - r);
+    }
+    const percentDeadGraded = fates.totalA > 0
+      ? (100.0 * creditInstances) / fates.totalA : 0;
+    const thresholds = [0.5, 0.67, 0.8, 0.99];
+    const deadWithResidualGe = {};
+    for (const t of thresholds) {
+      deadWithResidualGe[String(t)] =
+        residualValues.filter(function (r) { return r >= t; }).length;
+    }
+    const nearestExamples = fates.deadTexts
+      .map(function (g) {
+        return { dead: g, nearestInB: residuals[g].nearest,
+                 similarity: residuals[g].residual };
+      })
+      .sort(function (x, y) { return y.similarity - x.similarity; })
+      .slice(0, 3);
+    return {
+      mode: mode,
+      percentDeadGraded: percentDeadGraded,
+      eqiGraded: percentDeadGraded + metrics.percentMovedEffectively,
+      meanResidualSimilarityDead: residualValues.length
+        ? residualValues.reduce((s, v) => s + v, 0) / residualValues.length
+        : null,
+      deadWithResidualGe: deadWithResidualGe,
+      nearestDeadExamples: nearestExamples,
+    };
+  }
+
+  function analyzeGadgetMaps(prevGadgetAddrs, newGadgetAddrs, options) {
+    const fates = computeFates(prevGadgetAddrs, newGadgetAddrs);
+    const metrics = metricsFromFates(fates);
+    if (options && options.graded) {
+      metrics.graded = computeGraded(
+        prevGadgetAddrs, newGadgetAddrs, fates, metrics, options.gradedMode);
+    }
+    return metrics;
   }
 
   // {gadgetText: [addr,...]} from [{vaddr, gadget, type}, ...].
@@ -173,6 +311,9 @@ const EnVisenEntropy = (function () {
     computeFates,
     metricsFromFates,
     analyzeGadgetMaps,
+    computeGraded,
+    gradedResiduals,
+    gadgetTokens,
     gadgetMapFromList,
     populationStdDev,
   };
