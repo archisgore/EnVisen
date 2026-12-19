@@ -22,9 +22,11 @@ python3 -m http.server
 
 ## Headless CLI (Node.js)
 
-Compare two ELF binaries (or browser gadget-table JSON exports) and print
-EQI, Shannon H, and graded edit-distance EQI as JSON — same code and
-numbers as the browser UI:
+Compare two ELF binaries (core dumps included — executable segments are
+scanned at their runtime addresses), gzip-compressed vmlinuz/bzImage
+kernels, or browser gadget-table JSON exports, and print EQI, Shannon H,
+and graded edit-distance EQI as JSON — same code and numbers as the
+browser UI:
 
 ```
 node cli/envisen.js [--depth N] [--no-graded] <binaryA> <binaryB>
