@@ -4,8 +4,25 @@ _Determines the defensive quality of a binary's entropy on a scale of [0, 100]_
 ## Definition of Entropy Quality Index
 
 ```
-EQI = percentageOfDeadGadgets + (numberOfOffsets / numberOfMovedGadgets) * 100 * (1 - (standardDeviation(offsets)/highest_offset_count));
+MQ  = (numberOfOffsets / numberOfMovedGadgets) * 100 * (1 - (standardDeviation(offsetCounts)/highest_offset_count))
+EQI = percentageOfDeadGadgets + percentageOfMovedGadgets * MQ / 100
 ```
+
+The universe is gadget *instances in A*: every A instance is exactly one of
+dead, survived, or moved, so `%dead + %moved + %survived = 100` with a
+single denominator. Gadgets new in B are reported separately and are not
+in the denominator. EQI is therefore always in [0, 100]. (An earlier
+implementation omitted the `percentageOfMovedGadgets` factor and could
+exceed 100; the canonical computation lives in
+`internaljs/entropy_metrics.js`, shared by the browser UI and the
+headless CLI, with verification in `tests/entropy_metrics.test.js`.)
+
+Shannon entropy H of the move-offset distribution (bits) is reported
+alongside EQI. ASLR — every gadget moved by one shared offset — is the
+degenerate case: one histogram spike, K=1 distinct offset, H=0,
+EQI = 100/M for M moved gadgets, no matter how large the offset is.
+The ideal is a distinct, uniformly distributed offset per moved gadget:
+K=M, H=log2(M), EQI=100 when all gadgets move.
 
 ## Entropy Quality Index as a measure of resiliency to attacks
 In order to approximately compare efficacy of ROP/symbol relocation entropy in a
