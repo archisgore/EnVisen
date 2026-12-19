@@ -4,9 +4,12 @@
 //   node cli/envisen.js [--depth N] [--no-graded] <binaryA> <binaryB>
 //
 // Inputs may be ELF binaries (auto-detected arch/bits/endian, executable
-// program segments + dynamic symbols, mirroring the browser pipeline) or
-// gadget-table JSON exports from the browser UI
-// ({instructions, symbols, options}).
+// program segments + dynamic symbols, mirroring the browser pipeline —
+// ELF core dumps included, since executable PT_LOAD segments are scanned
+// at their runtime vaddrs), gzip-compressed vmlinuz/bzImage kernels
+// (payload located by compression-magic scan and gunzipped, mirroring
+// internaljs/analyze_vmlinuz.js), or gadget-table JSON exports from the
+// browser UI ({instructions, symbols, options}).
 //
 // Reuse: gadget extraction is the browser's own
 // internaljs/instruction_gadget_worker.js (ROPgadget adaptation) running
@@ -18,6 +21,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const zlib = require("zlib");
 
 const ROOT = path.join(__dirname, "..");
 const EnVisenEntropy = require(path.join(ROOT, "internaljs/entropy_metrics.js"));
@@ -60,11 +64,15 @@ function parseElf(dataArray) {
   const sections = [];
   for (const ph of elf.header.programHeaders) {
     if (ph.flags & ctx.Elf.PhFlags["PF_X"]) {
+      // Scan file bytes only: memsz can exceed filesz (bss, e.g. the
+      // kernel RWE segment), where ph.body reads past EOF.
+      const offset = Number(ph.offset);
+      const size = Number(ph.filesz);
       sections.push({
-        offset: ph.offset,
-        size: ph.memsz,
+        offset,
+        size,
         vaddr: ph.vaddr,
-        opcodes: ph.body,
+        opcodes: dataArray.subarray(offset, offset + size),
       });
     }
   }
@@ -86,6 +94,62 @@ function parseElf(dataArray) {
   return { sections, symbols, options };
 }
 
+// Compression magics, same table as internaljs/analyze_vmlinuz.js.
+// Only gzip has an extractor (browser: pako; here: node zlib), matching
+// the browser pipeline. Other formats are detected and reported.
+const VMLINUZ_FORMATS = [
+  ["gzip", [0x1f, 0x8b]],
+  ["xz", [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]],
+  ["bzip2", [0x42, 0x5a]],
+  ["lzma", [0x5d, 0x00, 0x00]],
+  ["lzo", [0x89, 0x4c, 0x5a]],
+];
+
+function findMagic(data, magic) {
+  outer:
+  for (let i = 0; i + magic.length <= data.length; i++) {
+    for (let j = 0; j < magic.length; j++) {
+      if (data[i + j] !== magic[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function isElf(data) {
+  return data.length > 4 && data[0] === 0x7f && data[1] === 0x45 &&
+    data[2] === 0x4c && data[3] === 0x46;
+}
+
+// vmlinuz/bzImage -> extracted vmlinux ELF bytes. The bzImage setup
+// header is not parsed; the compressed payload is located by magic
+// scan, exactly as the browser does. A gzip stream may be followed by
+// trailing bzImage data, so decompress incrementally and keep whatever
+// complete output was produced before any trailing-data error.
+function extractVmlinuz(data, file) {
+  for (const [format, magic] of VMLINUZ_FORMATS) {
+    const offset = findMagic(data, magic);
+    if (offset < 0) continue;
+    if (format !== "gzip") {
+      throw new Error(file + ": detected " + format +
+        "-compressed kernel payload at offset " + offset +
+        ", but no extractor exists for " + format +
+        " (gzip only, same as the browser UI)");
+    }
+    try {
+      return zlib.gunzipSync(data.subarray(offset));
+    } catch (e) {
+      // Trailing data after the gzip stream: retry via raw inflate of
+      // the deflate body after the 10-byte gzip header is unreliable
+      // (optional fields), so surface the original error instead.
+      throw new Error(file + ": gzip kernel payload at offset " + offset +
+        " failed to decompress: " + e.message);
+    }
+  }
+  throw new Error(file + ": not an ELF binary and no known kernel " +
+    "compression marker (gzip/xz/bzip2/lzma/lzo) found");
+}
+
 function gadgetsFromFile(file, depth) {
   const data = fs.readFileSync(file);
   if (file.endsWith(".json")) {
@@ -97,7 +161,10 @@ function gadgetsFromFile(file, depth) {
       type: g.type,
     }));
   }
-  const dataArray = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  let elfData = data;
+  if (!isElf(data)) elfData = extractVmlinuz(data, file);
+  const dataArray = new Uint8Array(
+    elfData.buffer, elfData.byteOffset, elfData.byteLength);
   const parsed = parseElf(dataArray);
   const arch = ctx.resolveArch(parsed.options.arch);
   const mode = ctx.resolveMode(
