@@ -1,0 +1,527 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage{enumitem}
+\usepackage[backend=biber,style=numeric,sorting=none,maxbibnames=99]{biblatex}
+\addbibresource{refs.bib}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,frame=single,
+  rulecolor=\color{gray!40},backgroundcolor=\color{gray!5}}
+
+\title{Measuring Exploit-Gadget Entropy\\
+Under Binary Diversification}
+\author[1]{Archishmat Gore}
+\affil[1]{Encrypted Execution \quad \texttt{me@archisgore.com}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Moving-target defense asserts that binary diversification raises attacker
+cost. Assertions are cheap; we measure it. We define a defense-agnostic
+metric over exploit-gadget sets --- fate percentages (dead / moved /
+survived), the Entropy Quality Index (EQI, $[0,100]$), the Shannon entropy
+$H=-\sum_\delta p(\delta)\log_2 p(\delta)$ (bits; entropy of the gadget
+move-offset distribution, not a distance), and a graded
+edit-distance variant that discounts elimination credit when a near-miss
+substitute gadget remains --- and implement it in EnVisen, an open-source
+client-side ROP/JOP analyzer with a headless CLI, so any reader can rerun
+every number. On stored scrambled-libc pairs (CentOS 7.4, Ubuntu 16.04)
+we measure EQI $48.9$/$53.0$, $H=12.9$/$13.1$ bits, and $14{,}510$/$16{,}084$
+distinct move offsets, against $H=0$ for the single-spike ASLR degenerate
+case. On a compiler diversification ladder built over SQLite, flag jitter
+alone reaches EQI $45$--$63$ and function reordering EQI $39.8$. The
+stored scrambled samples were in fact built by per-object-file flag jitter
+(author-confirmed), and they score like flag jitter: a positive control ---
+the metric discriminates mechanism, not label. Two predictions of our own
+defense taxonomy are nonetheless corrected at corpus scale: flag jitter is
+\emph{not} single-spike on a real program (the toy pilot that suggested it
+was an artifact), and function shuffling is not few-spike either. The
+graded metric bites everywhere: mean residual similarity of ``dead''
+gadgets is $0.79$--$0.93$, so binary elimination substantially overstates
+defense. Stored scrambled kernels (gzip bzImages, $\approx$254k gadgets)
+score far lower --- EQI $\approx$13, $H\approx6.3$ bits, $\approx$58\%
+of gadgets survived in place --- including scramble-vs-scramble at the
+same version. We are pitching the measurement, not any toolchain: a metric
+that flatters its own toolchain is worthless, and this one does not.
+\end{abstract}
+
+\section{Introduction}
+Return-oriented programming \cite{shacham2007} turned the existing code of
+a target binary into the attacker's instruction set. Diversification ---
+ASLR, code randomization \cite{pappas2012,wartell2012}, compiler-based
+software diversity \cite{larsen2014}, load-time rerandomization
+\cite{bigelow2016} --- answers by making each build, or each load, a
+different arrangement of that code. The claim is always the same shape:
+the attacker's prepared chain no longer binds. The evidence offered is
+usually qualitative.
+
+This paper is a measurement instrument and a first set of readings. Our
+contributions: (1) a metric family over gadget sets --- fates, EQI, offset
+entropy $H$, graded edit-distance elimination --- with stated anchors and
+a degenerate case (ASLR) it correctly scores near zero; (2) an open
+instrument, EnVisen, browser and headless CLI sharing one metrics module,
+so readings are reproducible on binaries that cannot leave their owner's
+machine; (3) measurements on stored scrambled-libc pairs and a compiler
+diversification ladder over SQLite, including a positive control (stored
+scrambled samples, author-confirmed flag-jitter builds, score as flag
+jitter) and two corrected predictions of our own taxonomy. The metric originated as the objective function for
+developing a scrambled toolchain; we report where that toolchain's stored
+output sits relative to cheap compiler jitter --- indistinguishably, as it
+turns out, because the stored builds \emph{were} flag jitter --- because
+the measurement is the contribution, not the score.
+\section{Background}
+Gadget reuse and its defenses are surveyed in \cite{larsen2014}.
+In-place code randomization \cite{pappas2012} and binary stirring
+\cite{wartell2012} rearrange existing code; compiler diversity
+\cite{larsen2014} emits different code per build; Selfrando
+\cite{bigelow2016} rerandomizes function placement at load time.
+Microgadget work \cite{homescu2013} shows very short sequences suffice,
+which is why gadget \emph{count} alone is a weak defense measure and why
+we measure fate and offset diversity instead. Semantic equivalence of
+instruction sequences is undecidable in general \cite{rice1953}, the fact
+underlying our elimination-over-movement hierarchy.
+\section{Metric}
+% Formalized Dec 19, 2026 from Archis's explanation, verified against
+% EnVisen docs/entropy-index.md and internaljs/entropy_analysis.js +
+% render_gadget_row_worker.js. Mismatches flagged in text where they exist.
+
+\subsection{Gadgets and fates}
+A \emph{gadget} is an instruction sequence ending in a control-transfer
+instruction usable by an attacker (ROP: \texttt{ret}; JOP: indirect
+\texttt{jmp}), identified by its normalized instruction text. Given an
+original binary $A$ and a diversified binary $B$ built from the same source,
+The canonical universe is the set of gadget \emph{instances in $A$} ---
+the attacker prepared against $A$; $B$ is the target. Each $A$ instance
+has exactly one \emph{fate}:
+\begin{itemize}[nosep]
+\item \textbf{Dead}: its gadget text occurs nowhere in $B$.
+\item \textbf{Survived}: the same gadget text occurs in $B$ at the same address.
+\item \textbf{Moved}: the same gadget text occurs in $B$, but only at other addresses.
+\end{itemize}
+Hence $\%\mathrm{dead} + \%\mathrm{moved} + \%\mathrm{survived} = 100$:
+one denominator (instances in $A$), one unit (instances) throughout.
+(Gadgets in $B$ absent from $A$ are \emph{new}; they matter to an attacker
+who re-prepares against $B$, not to one holding an $A$ chain, and enter
+only the reverse-direction score.) Fate is directional: the metric is a
+property of the ordered pair $(A,B)$ and is not commutative. Unique-text
+counts are reported alongside instance counts in the evaluation, but no
+headline percentage mixes the two units.
+
+\subsection{Move distance and its distribution}
+For a moved gadget instance at address $a$ in $A$, its \emph{move offset}
+is $\delta = a - b^*$, where $b^*$ is the nearest address in $B$ at which
+the identical gadget text occurs. (Nearest-address matching is EnVisen's
+convention; it can understate true movement when the same gadget text occurs
+at several sites, a limitation we return to in \S\ref{sec:limitations}.)
+The multiset of offsets over all moved instances induces a distribution:
+let $c(\delta)$ be the number of moved instances with offset $\delta$,
+$M = \sum_\delta c(\delta)$ the number of moved instances, and
+$K = |\{\delta : c(\delta) > 0\}|$ the number of \emph{distinct} offsets.
+
+The intuition is information-theoretic. An attacker who leaks the address of
+one gadget in $B$ learns its offset $\delta$. That leak compromises exactly
+the gadgets sharing $\delta$. Two quantities therefore govern leak value:
+how many distinct offsets exist ($K$ relative to $M$), and how uniformly
+moved gadgets are spread across them. The ideal is $K = M$: every gadget
+moves, each by a different offset, so a single leak identifies one gadget
+and says nothing about any other. Pigeonholing is unavoidable in practice;
+the defensive goal is to maximize $K$ and flatten $c(\delta)$.
+
+\subsection{Degenerate and ideal cases}
+\textbf{ASLR is the degenerate case.} Under address-space layout
+randomization alone, every gadget moves by the same load-base delta:
+$c(\delta)$ is a single spike, $K = 1$, regardless of how large $\delta$
+is. One leaked address determines every gadget address. Move \emph{distance}
+buys nothing; only move \emph{diversity} does. Any metric that rewards
+distance rather than diversity will rate ASLR as strong, and is wrong.
+
+\textbf{The ideal case} is $K = M$ with $c(\delta) = 1$ everywhere: maximal
+distinct offsets, perfectly uniform. Between the spike and the ideal lies
+every real diversification scheme, and the metric's job is to place a scheme
+on that axis.
+
+\subsection{Elimination beats movement: the defense hierarchy}
+Movement is the second-best outcome. The best is \emph{elimination}: a
+gadget in $A$ that is dead in $B$ --- its text occurs nowhere in $B$ ---
+cannot be relocated by any leak, because there is nothing to relocate.
+An attacker who prepared a chain around a specific gadget (say a
+\texttt{mov}-register gadget) and finds it absent must find a semantically
+equivalent substitute elsewhere in $B$, or a different chain entirely.
+That substitution search is the real cost diversification can impose.
+A compiler lowers a source construct into a small, stereotyped gadget
+sequence --- a for-loop, say, becomes a recognizable handful of
+instruction patterns. Edit those gadgets out and the stereotype is
+gone: the attacker must read assembly and semantically reverse
+engineer what \emph{could} behave like a for-loop, with no template to
+match against. Semantic equivalence of instruction sequences is
+undecidable in general (Rice's theorem), so no complete automated
+procedure decides whether a substitute exists; in practice the
+attacker searches a large, unstructured space with heuristics, and
+every dead gadget multiplies that search. We claim the decidability
+problem and the resulting search cost, not a proven hardness result
+for gadget substitution.
+We therefore rank fates: \textbf{dead} (eliminated; substitution search
+required) $>$ \textbf{moved with diverse offsets} (leak reveals little)
+$>$ \textbf{moved with a single shared offset} (ASLR; one leak reveals
+all) $>$ \textbf{survived} (no defense at all). EQI's structure encodes
+exactly this hierarchy: the $\%\mathrm{dead}$ term is paid first and in
+full, and movement quality only scores what elimination left behind.
+
+Terminology note: what the author calls per-gadget \emph{edit distance}
+begins as the dead/new distinction --- a gadget whose text changes at all
+is dead in one direction and new in the other, never ``moved with edits.''
+Section~\ref{sec:graded} grades that binary: a dead gadget with a near-miss
+substitute still present in $B$ earns only partial elimination credit.
+
+\subsection{One axis for many defenses}
+The histogram $c(\delta)$ characterizes almost any evasion or scrambling
+defense, because every such defense is, from the attacker's seat, a
+rearrangement of gadget addresses and texts. Table~\ref{tab:taxonomy}
+places the canonical schemes. The predictions in the right-hand columns
+are qualitative and are what the corpus evaluation tests; the evaluation
+tests each row. Two predictions are corrected at corpus scale (flag jitter
+and function reordering disperse far more than predicted), while the
+stored scrambled samples provide a positive control: built by flag jitter,
+they score as flag jitter.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lXll@{}}
+\toprule
+Defense & Mechanism & Histogram $c(\delta)$ & $K$, $H$ \\
+\midrule
+ASLR & Whole image relocated by one load-base delta &
+  Single spike & $K=1$, $H=0$ \\
+Flag jitter & Per-object optimization/frame-pointer changes shift code &
+  Predicted single spike; \textbf{corrected}: many offsets (\S Evaluation) &
+  $K$ in thousands, $H>11$ \\
+Function reordering & Link-order shuffle moves whole functions &
+  Predicted few spikes; \textbf{corrected}: thousands of offsets &
+  $K$ in thousands, $H>11$ \\
+Self-Rando & Function blocks reordered/relocated at load time &
+  Few spikes; most gadgets share their block's offset &
+  Small $K$, low $H$ \\
+Per-build ABI scrambling & Seed-scrambled codegen/ABI; every build a
+  distinct arrangement, gadgets eliminated and dispersed &
+  Target: many offsets, near-uniform & $K \to M$, $H \to \log_2 M$ \\
+\bottomrule
+\end{tabularx}
+\caption{Defense taxonomy by gadget move-offset histogram. Distance is
+irrelevant; diversity ($K$) and uniformity ($H$) are the defense.
+Elimination (\%dead) scores above all movement.}
+\label{tab:taxonomy}
+\end{table}
+
+The taxonomy also explains the metric's origin: EQI was defined as the
+objective function for developing the scrambled toolchain --- the feedback
+signal used to drive it toward the strongest rung (many offsets, uniform,
+maximal elimination). A perfect score is unattainable in practice
+(pigeonholing, shared library code, gadgets the source cannot help
+emitting); how close the toolchain gets on real corpus programs is a
+measurement question, answered in the evaluation, not assumed here.
+
+\subsection{Entropy Quality Index and Shannon entropy: headline metrics}
+EnVisen summarizes an ordered pair $(A,B)$ with the Entropy Quality Index
+(EQI). We report EQI and Shannon entropy $H$ together as the headline
+metrics throughout. Here $H$ is explicitly the Shannon entropy, in bits,
+of the move-offset distribution $p(\delta)=c(\delta)/M$ ---
+$H=-\sum_\delta p(\delta)\log_2 p(\delta)$ --- not Hamming distance or any
+other distance: $H=0$ for a single offset (ASLR), $H=\log_2 M$ for $M$
+equally likely offsets. EQI is the $[0,100]$ summary encoding the
+elimination-over-movement hierarchy; $H$ is the defensible
+information-theoretic companion that no reviewer need take on faith. Define movement quality
+\begin{equation}
+\mathrm{MQ} \;=\; \frac{K}{M}\cdot 100 \cdot
+\left(1 - \frac{\sigma(c)}{\max_\delta c(\delta)}\right),
+\end{equation}
+where $\sigma(c)$ is the population standard deviation of bucket counts
+$c(\delta)$: distinct offsets ($K/M$) discounted by non-uniformity.
+The canonical EQI is
+\begin{equation}
+\mathrm{EQI}(A,B) \;=\; \%\mathrm{dead} \;+\;
+\%\mathrm{moved}\cdot\frac{\mathrm{MQ}}{100},
+\qquad
+H \;=\; -\sum_\delta p(\delta)\log_2 p(\delta),\;\; p(\delta)=c(\delta)/M.
+\end{equation}
+Movement quality is paid only on the moved share --- elimination is paid
+first and in full, movement scores only what elimination left behind, and
+survived gadgets score nothing. Since
+$\%\mathrm{dead}+\%\mathrm{moved}\le 100$ and $\mathrm{MQ}\le 100$,
+$\mathrm{EQI}\in[0,100]$. Anchors: identical binaries give
+$\mathrm{EQI}=0$ (everything survives; an unmodified attack works); a
+binary sharing no gadgets with $A$ gives $\mathrm{EQI}=100$; ASLR (single
+spike, $K=1$, $\sigma(c)=0$) gives $\mathrm{EQI}=100/M\approx 0$ and
+$H=0$; the ideal ($K=M$, uniform, all moved) gives $\mathrm{EQI}=100$
+and $H=\log_2 M$, $H$'s maximum. $H$ measures what one address leak
+leaves unknown, in bits.
+
+Implementation note: an earlier EnVisen formula omitted the
+$\%\mathrm{moved}$ factor and could exceed 100 (183.3 on a pilot pair);
+the canonical formula above, with A-instance denominators throughout, is
+what the merged instrument now computes. The uniformity term $\sigma/\max$
+is $0$ for both single-spike and perfectly uniform distributions; $K/M$
+and $H$ carry that discrimination, which is why $H$ is a headline metric
+rather than a footnote.
+
+\subsection{Graded edit-distance: partial elimination credit}
+\label{sec:graded}
+Binary dead/alive overstates elimination when a near-miss substitute
+remains: a gadget differing from a $B$ gadget by one instruction, or only
+by a relocated displacement, is ``dead'' by exact text match yet trivially
+substitutable. We therefore grade it. Tokenize a gadget text as its
+instruction sequence; primary tokenization is mnemonic plus operand
+\emph{shape} (registers kept, immediates and displacements abstracted),
+with mnemonic-only and exact mnemonic-plus-operands as sensitivity
+variants. For a dead gadget text $g$ in $A$, its \emph{residual
+similarity} is the nearest-neighbour similarity in $B$,
+\begin{equation}
+r(g) \;=\; \max_{h \in \mathrm{texts}(B)}\;
+\left(1 - \frac{\mathrm{Lev}(\mathrm{tok}(g),\mathrm{tok}(h))}
+{\max(|\mathrm{tok}(g)|,|\mathrm{tok}(h)|)}\right),
+\end{equation}
+and its elimination credit is $1-r(g)$ instead of binary $1$.
+$\%\mathrm{dead}_{\mathrm{graded}}$ is the instance-weighted mean credit
+over $A$ instances (survived/moved earn $0$), and
+$\mathrm{EQI}_{\mathrm{graded}} =
+\%\mathrm{dead}_{\mathrm{graded}} + \%\mathrm{moved}\cdot\mathrm{MQ}/100
+\le \mathrm{EQI}$, with equality iff no dead gadget has any near miss.
+We report mean residual similarity over dead texts and threshold
+sensitivity: the count of dead texts with $r(g)\ge\tau$ for
+$\tau\in\{0.5,0.67,0.8,0.99\}$, under all three tokenizations, so no
+conclusion rests on one threshold or token choice. Cost is
+nearest-neighbour search: $|\mathrm{dead\ texts}|\times|\mathrm{texts}(B)|$
+Levenshtein computations on sequences of at most six tokens --- trivial
+at pilot scale, and at corpus scale (thousands of unique texts, i.e.\
+millions of pairs) handled by length/terminal-instruction blocking or a
+BK-tree, with exact search retained as the correctness reference.
+Whether gadget \emph{identity} itself should abstract displacements and
+immediates is an open design choice: in the pilot, ``dead'' gadgets had
+shape-similarity $1.0$, differing only in RIP-relative displacement ---
+exact-text death as relocation artifact. Graded credit exposes this
+without changing identity; we keep exact identity and report graded
+scores alongside.
+
+Complementary overlap metrics (Jaccard on unique-gadget sets; address-level
+overlap) and chain-portability failure rate are defined in the evaluation;
+gadget \emph{quality} versus count is a stated caveat throughout: a scheme
+that kills useless gadgets and keeps the useful ones scores well here and
+defends poorly, which is why chain portability is measured directly.
+
+\section{Instrument: EnVisen}
+EnVisen (github.com/archisgore/EnVisen, Apache-2.0) is first and foremost
+a reference implementation of the metric above, and second a tool
+designed to be ridiculously easy to use: pure JavaScript, entirely
+client-side, no server, no phone-home, runnable airgapped from a static
+directory. It parses ELF, PE, and Mach-O binaries (Kaitai Struct
+templates; RAW memory blobs and vmlinuz/bzImage kernels also supported,
+the latter by compression-magic scan with a gzip extractor --- the
+format Linux kernels actually ship in, not only ELF), disassembles with
+Capstone.js across x86, ARM, ARM64, MIPS, PPC, SPARC, and Thumb, and
+extracts gadgets with code adapted from ROPgadget, running in Web
+Workers. Two binaries are compared side by side; the second is tagged
+per-gadget as survived/moved/new against the first, and the Entropy
+Analysis view reports fate percentages, distinct-offset count, scaled
+standard deviation, EQI, and the move-offset histogram. Because analysis
+is client-side, it can be run on binaries that cannot leave their owner's
+machine --- the property that makes the instrument usable on proprietary
+targets, not only open ones.
+A headless Node CLI (\texttt{cli/envisen.js}) reuses the browser's gadget
+worker, Capstone build, Kaitai ELF parser, and the identical metrics
+module, and accepts the same gzip-vmlinuz kernels; all evaluation numbers
+below are CLI output (gadget depth 3).
+Canonical EQI, Shannon $H$, and graded EQI are implemented in one shared
+module used by both browser and CLI, with anchor tests (identical $=0$,
+all-dead $=100$, ASLR $H=0$, ideal $H=\log_2 M$). Cross-validation
+against independent extractors (ROPgadget/ropper) remains future work and
+is stated as a limitation.
+
+\subsection{Runtime comparison: the claim is comparison}
+The metric is defined over gadget tables, not over files, so it measures
+runtime arrangement as readily as compile-time arrangement. EnVisen
+deliberately does \emph{not} capture: no process-memory reading, no agent,
+nothing to deploy on a live site. Capture is the operator's existing
+tooling --- a core dump (\texttt{gcore}, a crash core), a memory snapshot
+--- and comparison is EnVisen's. ELF core dumps need no special handling:
+the analyzer scans every executable \texttt{PT\_LOAD} segment at its
+virtual address, which in a core is exactly the runtime layout, so a core
+is just another input. A gadget table can also be exported as JSON and
+re-imported later, making the exported table the snapshot format: capture
+once, compare against anything, whenever. Three comparison modes cover
+the scrambling literature: (i) \emph{dynamic} --- core dump at $t_1$
+against core dump at $t_2$ of the same binary, measuring runtime
+reordering; (ii) \emph{load-time} --- one load against another load,
+measuring load-time rerandomization; (iii) \emph{compile-time} --- static
+binary against core dump, where a base-offset normalization absorbs load
+bias so only per-gadget dispersion remains. Stack contents are not
+scanned (non-executable segments are skipped); the claim is gadget-table
+comparison, and capture staying out of scope is a design decision, not an
+omission: a reference metric implementation should never need to be
+deployed on the system it measures.
+
+\section{Evaluation}
+\subsection{Corpus and its limits}
+Two corpora. (i) \emph{Stored scrambled pairs}: EnVisen's sample corpus
+contains stock vs.\ scrambled glibc pairs --- CentOS 7.4 libc-2.17 and
+Ubuntu 16.04.3 libc-2.23, each $\approx$35{,}700--35{,}900 gadget
+instances --- plus unscrambled CentOS 7.0/7.3 libc for natural version
+drift. Stored scrambled kernels are gzip bzImages
+(\texttt{vmlinuz-3.10.0-693.11.6}, two scrambles) against a stock kernel
+(\texttt{vmlinuz-3.10.0-693.17.1}, $\approx$254{,}000 gadget instances);
+the CLI extracts the gzip payload exactly as the browser does (stock
+bzImage vs.\ its own \texttt{vmlinux}: identical gadget tables, EQI $0$).
+Note the version skew --- stock is 693.17.1, scrambles are 693.11.6 ---
+so stock-vs-scramble readings confound scrambling with version drift;
+scramble-vs-scramble is same-version. A stored mongoose
+pair proved byte-identical and serves only as an anchor check. The author
+confirms the stored scrambled samples were built by per-object-file flag
+jitter (with linker input reordering in the production toolchain); that
+provenance is what makes them a positive control below rather than an
+unlabelled surprise.
+(ii) \emph{Compiler ladder}: SQLite 3.46.1 amalgamation built with GCC
+13.3: baseline \texttt{-O2} (13{,}950 gadgets) against \texttt{-O3},
+\texttt{-Os}, \texttt{-fno-omit-frame-pointer}, function/loop alignment
+jitter, and a shuffled function-section link order (304 functions,
+seeded shuffle; binary verified functional). ASLR is analytic: identical
+code at a shifted base gives $K=1$, $H=0$, $\mathrm{EQI}=100/M\approx0$
+by construction; identical-file pairs measure $\mathrm{EQI}=0$,
+$100\%$ survived, as required. No chain-portability harness yet; that is
+future work, not a result.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Pair $A\to B$ & \%dead & \%moved & \%surv & $K$ & EQI & $H$ & EQI$_{\rm gr}$ & $\bar r$ \\
+\midrule
+CentOS libc stock$\to$scrambled & 9.1 & 89.5 & 1.4 & 14{,}510 & 48.9 & 12.93 & 41.7 & 0.82 \\
+Ubuntu libc stock$\to$scrambled & 9.1 & 89.6 & 1.4 & 16{,}084 & 53.0 & 13.13 & 45.8 & 0.82 \\
+CentOS libc 7.0$\to$7.3 (drift) & 6.3 & 92.4 & 1.3 & 6{,}672 & 24.5 & 10.89 & 19.4 & 0.82 \\
+SQLite O2$\to$O3 & 10.3 & 88.8 & 1.0 & 6{,}237 & 52.5 & 11.97 & 43.2 & 0.90 \\
+SQLite O2$\to$Os & 19.7 & 79.2 & 1.0 & 6{,}495 & 63.4 & 12.11 & 45.9 & 0.87 \\
+SQLite O2$\to$frame-pointer & 21.7 & 77.3 & 1.0 & 5{,}621 & 58.8 & 11.72 & 40.1 & 0.90 \\
+SQLite O2$\to$alignment & 5.8 & 93.2 & 1.0 & 5{,}890 & 45.6 & 11.86 & 40.2 & 0.92 \\
+SQLite O2$\to$func.\ shuffle & 5.0 & 93.9 & 1.1 & 5{,}060 & 39.8 & 11.22 & 35.2 & 0.93 \\
+\midrule
+Kernel stock$\to$scramble1 & 12.3 & 29.2 & 58.5 & 3{,}722 & 13.7 & 6.46 & 2.3 & 0.92 \\
+Kernel stock$\to$scramble2 & 11.0 & 30.6 & 58.3 & 3{,}618 & 12.4 & 6.25 & 2.2 & 0.93 \\
+Kernel scramble1$\to$scramble2 & 11.5 & 29.6 & 58.9 & 3{,}660 & 12.9 & 6.06 & 2.3 & 0.93 \\
+\bottomrule
+\end{tabular}
+\caption{Headline readings (depth 3). $H$ in bits; $\bar r$ mean residual
+similarity of dead gadgets. Max $H$ ranges 13.4--16.2 bits. Kernel stock
+is 693.17.1, scrambles 693.11.6 (version skew, see text).}
+\label{tab:results}
+\end{table}
+
+\subsection{What the readings say}
+\textbf{Scrambled builds disperse.} Both scrambled libcs show
+$K\approx1.5\times10^4$ distinct offsets and $H\approx13$ bits: one
+leaked gadget address leaves $\approx$13 bits of offset uncertainty,
+versus $0$ under ASLR. Reverse direction is symmetric (EQI 48.9).
+Natural version drift scores roughly half (EQI 24.5, $H=10.89$), so the
+metric separates scrambling from mere rebuild drift.
+
+\textbf{Positive control: scrambled scores as what it was.} Stored
+scrambled libcs (EQI 48.9/53.0) sit squarely inside the SQLite flag-jitter
+range (EQI 45.6--63.4). Read naively that looks like a toolchain failing
+to beat cheap jitter; with author-confirmed provenance --- the stored
+samples were built by per-object-file flag jitter --- it is a validation:
+EQI/H identify the mechanism that produced a binary, not the label on it.
+A metric that had scored the ``scrambled'' samples far above jitter would
+have been measuring branding. This one does not.
+
+\textbf{Two taxonomy predictions are corrected.} First, flag jitter is
+not single-spike at corpus scale: every SQLite jitter rung has
+$K>5{,}000$ and $H>11.7$ bits. The single-spike pilot result was a
+12-gadget toy artifact; we withdraw that row's prediction. Per-object
+flag changes shift each object differently, and the offsets compound
+across thousands of functions --- jitter is a genuinely dispersive
+mechanism, which is precisely why it carried a production toolchain.
+Second, function shuffling --- predicted few-spike, one offset per moved
+block --- also shows thousands of offsets ($K=5{,}060$, $H=11.22$):
+nearest-address matching over repeated gadget texts likely inflates $K$
+for every scheme (Section~\ref{sec:limitations}), and block moves compose
+with intra-function repetition. We report the corrected taxonomy rather
+than tuning the metric to recover the predicted ordering.
+
+\textbf{Kernels score far lower --- most gadgets never move.} The stored
+scrambled kernels read EQI $12.4$--$13.7$, $H\approx6.1$--$6.5$ bits,
+with $\approx$58\% of gadget instances \emph{survived}: same text, same
+address. Scramble-vs-scramble (same version, no drift confound) reads the
+same as stock-vs-scramble, so this is not the version skew talking: on
+this corpus the kernel scramble left most of the gadget surface exactly
+where it was, and graded EQI collapses to $\approx$2.3. Whatever else the
+kernel build scrambled, gadget dispersion was not much of it. The metric
+says so plainly, about the author's own stored builds; that is the point
+of having a ruler.
+
+\textbf{Graded elimination bites everywhere.} Mean residual similarity
+of dead gadgets is $0.82$ (scrambled libc) to $0.93$ (function shuffle):
+most ``eliminated'' gadgets have a near-miss substitute. EQI$_{\rm gr}$
+drops 4.6--18.6 points below EQI on every rung. Any diversification claim
+resting on binary gadget death overstates defense by roughly that margin
+on this corpus.
+\section{Discussion: reproducibility of the strongest rung}
+The positive control carries a practical consequence. In the author's
+statement: the production scrambled toolchain's patent estate covers a
+great deal, but in practice per-object-file flag jitter plus linker input
+reordering got ``99\% of the way there''; compiler-pass reordering was
+done in LLVM and other compilers, though not GCC. Compiler-based
+software diversity has substantial prior art \cite{larsen2014}, and even
+changing compiler flags is documented as enough to render an exploit
+payload inert \cite{davis2016}; binary-level randomization
+\cite{pappas2012,wartell2012} is a separate, also well-established route.
+The author is accordingly not worried about toolchain reproducibility: the strongest rung measured
+here is reproducible with commodity techniques --- per-object flag jitter
+and linker reordering --- without any proprietary machinery. We make no
+legal claim; the measurement claim is narrower and sufficient: whatever
+the mechanism's provenance, EQI, $H$, and graded elimination score it the
+same way, which is what an evaluator needs. Future work: seed-replicated
+jitter builds to measure variance, chain-portability harness, and
+independent-extractor cross-validation.
+
+\section{Limitations}
+\label{sec:limitations}
+Gadget quality is not gadget count: killing useless gadgets scores well
+here. Nearest-address matching over repeated texts inflates $K$ and $H$
+for all schemes; optimal-matching sensitivity is future work. One
+extractor (EnVisen, depth 3) produced every number; independent-extractor
+agreement is unmeasured. Corpus is two stored libc pairs (author-confirmed
+flag-jitter builds; original build records not retained) plus one
+program's compiler ladder --- no seed replication, no
+chain-portability measurement. Kernel pairs carry a version skew (stock
+693.17.1 vs.\ scrambles 693.11.6); same-version scramble-vs-scramble
+controls for it and reads the same.
+An information leak collapses offset entropy for the leaked gadget's
+offset class; $H$ quantifies the residue, it does not prevent leaks.
+Entropy readings say nothing about binding denial at other layers (ABI,
+syscall, symbol), where a scrambled build may be strong while scoring
+mid-pack here --- which is precisely why the metric must not be read as a
+toolchain grade.
+\section{Conclusion}
+Diversification can be a measured quantity: fates, EQI with $H$, and
+graded elimination, computed by an open instrument anyone can rerun.
+First readings: scrambled libcs disperse gadget offsets to $\approx$13
+bits where ASLR gives $0$; stored scrambled samples score exactly as the
+flag jitter that built them --- the metric reads mechanism, not label ---
+while jitter and function shuffling both disperse far more than our
+taxonomy predicted, and stored scrambled kernels barely disperse at all
+(EQI $\approx$13, most gadgets survived in place); and binary gadget death overstates
+elimination everywhere. Future developers --- and evaluators of moving
+target defense generally --- now have a ruler. What they build with it,
+and how their toolchains score, is their problem; the ruler does not
+flatter ours.
+\printbibliography
+
+\end{document}

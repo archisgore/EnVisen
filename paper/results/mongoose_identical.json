@@ -1,0 +1,28 @@
+{
+  "a": "EnVisen/samples/mongoose/api_server1",
+  "b": "EnVisen/samples/mongoose/api_server2",
+  "depth": 3,
+  "gadgetsA": 12593,
+  "gadgetsB": 12593,
+  "instancesInA": 12593,
+  "instancesInB": 12593,
+  "percentDead": 0,
+  "percentMoved": 0,
+  "percentSurvived": 100,
+  "newInstances": 0,
+  "distinctOffsetsK": 0,
+  "movementQuality": 0,
+  "EQI": 0,
+  "shannonHBits": 0,
+  "maxHBits": 0,
+  "percentDeadGraded": 0,
+  "EQIgraded": 0,
+  "meanResidualSimilarityDead": null,
+  "deadWithResidualGe": {
+    "0.5": 0,
+    "0.67": 0,
+    "0.8": 0,
+    "0.99": 0
+  },
+  "nearestDeadExamples": []
+}

@@ -1,0 +1,44 @@
+{
+  "a": "corpus/sqlite_v0_O2",
+  "b": "corpus/sqlite_v1_O3",
+  "depth": 3,
+  "gadgetsA": 13950,
+  "gadgetsB": 16728,
+  "instancesInA": 13950,
+  "instancesInB": 16728,
+  "percentDead": 10.2652,
+  "percentMoved": 88.7455,
+  "percentSurvived": 0.9892,
+  "newInstances": 2199,
+  "distinctOffsetsK": 6237,
+  "movementQuality": 47.5601,
+  "EQI": 52.4727,
+  "shannonHBits": 11.9719,
+  "maxHBits": 13.5957,
+  "percentDeadGraded": 0.9654,
+  "EQIgraded": 43.1728,
+  "meanResidualSimilarityDead": 0.9035,
+  "deadWithResidualGe": {
+    "0.5": 1252,
+    "0.67": 1034,
+    "0.8": 1034,
+    "0.99": 1034
+  },
+  "nearestDeadExamples": [
+    {
+      "dead": "jbe 0x113b8 ; ret",
+      "nearestInB": "jbe 0x11888 ; ret",
+      "similarity": 1
+    },
+    {
+      "dead": "jbe 0x113d2 ; ret",
+      "nearestInB": "jbe 0x11888 ; ret",
+      "similarity": 1
+    },
+    {
+      "dead": "jne 0x11402 ; ret",
+      "nearestInB": "jne 0x118d2 ; ret",
+      "similarity": 1
+    }
+  ]
+}
