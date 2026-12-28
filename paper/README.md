@@ -1,14 +1,21 @@
 # Paper source: Measuring Exploit-Gadget Entropy Under Binary Diversification
 
 LaTeX source for the EnVisen / EQI preprint by Archishmat Gore
-(Encrypted Execution), stored here so the source lives next to the
-reference implementation it describes.
+(independent researcher, ORCID
+[0009-0002-4098-4377](https://orcid.org/0009-0002-4098-4377)), stored
+here so the source lives next to the reference implementation it
+describes.
 
 ## Status
 
 Published on Zenodo, December 19, 2026:
 DOI [10.5281/zenodo.25428398](https://doi.org/10.5281/zenodo.25428398)
-(CC BY 4.0).
+(CC BY 4.0), under concept DOI
+[10.5281/zenodo.25428397](https://doi.org/10.5281/zenodo.25428397).
+
+Manuscript version 1.1 (December 28, 2026) is prepared but unpublished:
+it corrects the author affiliation to independent researcher, adds the
+author ORCID, and makes no scientific changes.
 
 ## Files
 
