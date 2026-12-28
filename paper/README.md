@@ -8,14 +8,15 @@ describes.
 
 ## Status
 
-Published on Zenodo, December 19, 2026:
-DOI [10.5281/zenodo.25428398](https://doi.org/10.5281/zenodo.25428398)
+Published on Zenodo, version 1.1, December 28, 2026:
+DOI [10.5281/zenodo.25729673](https://doi.org/10.5281/zenodo.25729673)
 (CC BY 4.0), under concept DOI
 [10.5281/zenodo.25428397](https://doi.org/10.5281/zenodo.25428397).
+Version 1.0 was published December 19, 2026, DOI
+[10.5281/zenodo.25428398](https://doi.org/10.5281/zenodo.25428398).
 
-Manuscript version 1.1 (December 28, 2026) is prepared but unpublished:
-it corrects the author affiliation to independent researcher, adds the
-author ORCID, and makes no scientific changes.
+Version 1.1 corrects the author affiliation to independent researcher,
+adds the author ORCID, and makes no scientific changes.
 
 ## Files
 
